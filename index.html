@@ -76,6 +76,9 @@ select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(-
 button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .saved{color:var(--mute);font-size:.8rem;margin:6px 0 0;min-height:1.2em}
 .cr{max-width:560px;margin:0 auto;padding:0 16px 52px;text-align:center;font-size:.7rem;color:var(--mute);opacity:.55}
+.pcard{position:relative;background:#fffdf5;color:#2b2b2b;border:1px solid var(--gold);border-radius:6px;padding:18px 62px 18px 18px;margin:0 0 14px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.pcard .ptxt{white-space:pre-wrap;font-style:italic;min-height:90px}
+.pcard .stamp{position:absolute;top:10px;right:10px;width:38px;height:46px;border:2px dashed var(--gold);border-radius:3px;color:var(--gold);text-align:center;line-height:42px;font-size:1.1rem}
 </style>
 </head>
 <body>
@@ -141,7 +144,7 @@ function streakBar(){
   function bx(label,s){return h('div',{class:'streak'},[h('b',{text:s.cur+(s.cur===1?' day':' days')}),h('span',{text:label}),h('span',{text:'Best: '+s.best,style:'display:block'})])}
   return h('div',{class:'streaks'},[bx('Challenge streak',c),bx('Prayer streak',p)]);
 }
-var MORE=[['home','Home'],['plans','Challenges'],['qt','Quiet Time'],['music','Music'],['free','Free Form'],['results','Results'],['export','Export']];
+var MORE=[['home','Home'],['plans','Challenges'],['qt','Quiet Time'],['music','Music'],['free','Free Form'],['postcard','Postcards'],['results','Results'],['export','Export']];
 function moreBtn(){return document.querySelector('#tabs [data-t="more"]')}
 function closeMenu(){document.getElementById('moremenu').hidden=true;moreBtn().setAttribute('aria-expanded','false')}
 function toggleMenu(){
@@ -167,10 +170,20 @@ function journalSections(){
     for(var n=1;n<L.length;n++){var t=txt(x[3]+n);if(t)items.push({head:'Day '+n+': '+L[n],text:t})}
     secs.push({id:x[0],title:x[1],items:items});
   });
+  secs.push({id:'cards',title:'Postcards',items:(data.cards||[]).slice().sort(function(a,b){return a.ts-b.ts}).map(function(c){return {head:dFmt(new Date(c.ts))+' \u2014 To '+joinNames(c.to),text:c.text}})});
   var cdays=chronDays(),citems=[];
   cdays.forEach(function(d){var t=txt('ch-'+d.n);if(t)citems.push({head:'Day '+d.n+': '+d.label,text:t})});
   secs.push({id:'chron',title:LABELS.chron,items:citems});
-  var pj=Object.keys(N).filter(function(k){return k.indexOf('pj-')===0&&txt(k)}).map(function(k){return {d:dateOf(k.slice(3)),k:k}}).sort(function(a,b){return a.d-b.d}).map(function(o){return {head:dFmt(o.d),text:txt(o.k)}});
+  var pnames={},pdays={};
+  (data.people||[]).forEach(function(p){pnames[p.id]=p.name});
+  Object.keys(N).forEach(function(k){if(k.indexOf('pj-')===0&&txt(k))pdays[k.slice(3)]=1});
+  Object.keys(data.prayed||{}).forEach(function(k){if(dre.test(k)&&(data.prayed[k]||[]).some(function(id){return pnames[id]}))pdays[k]=1});
+  var pj=Object.keys(pdays).map(function(k){return {d:dateOf(k),k:k}}).sort(function(a,b){return a.d-b.d}).map(function(o){
+    var nm=((data.prayed||{})[o.k]||[]).map(function(id){return pnames[id]}).filter(Boolean),t=txt('pj-'+o.k),parts=[];
+    if(nm.length)parts.push('Prayed for: '+nm.join(', '));
+    if(t)parts.push(t);
+    return {head:dFmt(o.d),text:parts.join('\n\n')};
+  });
   secs.push({id:'prayer',title:'Prayer Journal',items:pj});
   var ff2=(data.free||[]).slice().sort(function(a,b){return a.ts-b.ts}).filter(function(e){return (e.text||'').trim()}).map(function(e){return {head:dFmt(new Date(e.ts))+' — '+e.ref+' ('+e.ver+')',text:e.text.trim()}});
   secs.push({id:'free',title:'Free Form Journal',items:ff2});
@@ -455,6 +468,75 @@ function chronPage(){
   });
   return box;
 }
+var pc={sel:{},text:'',msg:'',del:null};
+function joinNames(a){return a.length<2?a.join(''):a.slice(0,-1).join(', ')+(a.length>2?',':'')+' and '+a[a.length-1]}
+function copyPlain(t,done){var ta=h('textarea',{style:'position:fixed;left:-9999px;top:0;min-height:0;height:1px'});ta.value=t;document.body.appendChild(ta);copyText(ta,function(ok){ta.remove();done(ok)})}
+function postcardPage(){
+  var box=document.createDocumentFragment(),people=[],seen={};
+  (data.people||[]).forEach(function(p){if(!seen[p.id]){seen[p.id]=1;people.push(p)}});
+  people.sort(function(a,b){return a.name.localeCompare(b.name)});
+  box.appendChild(h('h2',{class:'ptitle',text:'Postcards'}));
+  box.appendChild(h('p',{class:'sub',style:'text-align:center;margin:0 0 16px',text:'Choose one or more people from your prayer list and write them a short note.'}));
+  var msg=h('p',{class:'saved',text:pc.msg});pc.msg='';
+  var boxes={};
+  var who=h('div',{class:'card'},[h('h2',{text:'Who is it for?'})]);
+  if(!people.length)who.appendChild(h('p',{class:'empty',text:'Add people on the Prayer page first, and they will show up here.'}));
+  else{
+    var bar=h('div',{});
+    var all=h('button',{class:'btn2',type:'button',text:'Select all'}),none=h('button',{class:'btn2',type:'button',text:'Clear'});
+    all.onclick=function(){people.forEach(function(p){pc.sel[p.id]=true;boxes[p.id].checked=true});update()};
+    none.onclick=function(){pc.sel={};people.forEach(function(p){boxes[p.id].checked=false});update()};
+    bar.appendChild(all);bar.appendChild(none);who.appendChild(bar);
+    people.forEach(function(p){
+      var id='pcp'+p.id,cb=h('input',{type:'checkbox',id:id});cb.checked=!!pc.sel[p.id];boxes[p.id]=cb;
+      cb.onchange=function(){if(cb.checked)pc.sel[p.id]=true;else delete pc.sel[p.id];update()};
+      who.appendChild(h('div',{class:'row'},[cb,h('label',{for:id,text:p.name})]));
+    });
+  }
+  box.appendChild(who);
+  var ta=h('textarea',{'aria-label':'Postcard message',placeholder:'Write your note here...'});ta.value=pc.text;
+  var fi=h('input',{type:'text','aria-label':'Your name',placeholder:'Your name (for the signature)',style:'margin-top:10px'});fi.value=data.pcfrom||'';
+  box.appendChild(h('div',{class:'card'},[h('h2',{text:'Your message'}),ta,fi]));
+  var prev=h('div',{class:'pcard'}),stamp=h('div',{class:'stamp','aria-hidden':'true',text:'✉'}),ptxt=h('div',{class:'ptxt'});
+  prev.appendChild(stamp);prev.appendChild(ptxt);box.appendChild(prev);
+  function names(){return people.filter(function(p){return pc.sel[p.id]}).map(function(p){return p.name})}
+  function full(){var n=names(),f=fi.value.trim();return 'Dear '+(n.length?joinNames(n):'friend')+',\n\n'+ta.value.trim()+'\n\nPraying for you,'+(f?'\n'+f:'')}
+  function ok(){if(!names().length){msg.textContent='Choose at least one person first.';return false}if(!ta.value.trim()){msg.textContent='Write your note first.';return false}msg.textContent='';return true}
+  var txtA=h('a',{class:'btn2',style:'display:inline-block;text-decoration:none;line-height:22px',text:'Text'}),mailA=h('a',{class:'btn2',style:'display:inline-block;text-decoration:none;line-height:22px',text:'Email'});
+  function update(){
+    pc.text=ta.value;data.pcfrom=fi.value.trim();
+    var t=full();ptxt.textContent=t;
+    txtA.href='sms:?&body='+encodeURIComponent(t);
+    mailA.href='mailto:?subject='+encodeURIComponent('Thinking of you')+'&body='+encodeURIComponent(t);
+  }
+  ta.oninput=update;fi.oninput=function(){update();save()};
+  [txtA,mailA].forEach(function(a){a.onclick=function(e){if(!ok())e.preventDefault()}});
+  update();
+  var cp=h('button',{class:'btn2',type:'button',text:'Copy'});
+  cp.onclick=function(){if(!ok())return;copyPlain(full(),function(g){msg.textContent=g?'Copied':'Could not copy. Press and hold the card to select the text.'})};
+  var acts=h('div',{style:'margin:-4px 0 12px'},[cp]);
+  if(navigator.share){var sh=h('button',{class:'btn2',type:'button',text:'Share'});sh.onclick=function(){if(!ok())return;try{navigator.share({text:full()}).catch(function(){})}catch(e){}};acts.appendChild(sh)}
+  acts.appendChild(txtA);acts.appendChild(mailA);
+  var sv=h('button',{class:'btn',type:'button',text:'Save postcard'});
+  sv.onclick=function(){
+    if(!ok())return;
+    data.cards=data.cards||[];data.cards.push({id:Date.now(),ts:Date.now(),to:names(),text:full()});save();
+    pc={sel:{},text:'',msg:'Saved postcard to '+joinNames(names()),del:null};render();
+  };
+  box.appendChild(acts);box.appendChild(sv);box.appendChild(msg);
+  var list=(data.cards||[]).slice().sort(function(a,b){return b.ts-a.ts});
+  box.appendChild(h('h2',{class:'ptitle',style:'margin-top:24px',text:'Saved postcards'}));
+  if(!list.length)box.appendChild(h('p',{class:'empty',text:'Your saved postcards will show up here.'}));
+  list.forEach(function(c){
+    var el=h('div',{class:'card ffe'},[h('p',{class:'ref',text:'To '+joinNames(c.to)}),h('p',{class:'sub',text:dFmt(new Date(c.ts))}),h('p',{class:'tx',text:c.text})]);
+    var cc=h('button',{class:'btn2',type:'button',text:'Copy'});
+    cc.onclick=function(){copyPlain(c.text,function(g){cc.textContent=g?'Copied':'Could not copy'})};
+    var dl=h('button',{class:'btn2',type:'button',text:pc.del===c.id?'Tap again to delete':'Delete'});
+    dl.onclick=function(){if(pc.del===c.id){data.cards=data.cards.filter(function(x){return x.id!==c.id});pc.del=null;save();render()}else{pc.del=c.id;var y=window.scrollY;render();window.scrollTo(0,y)}};
+    el.appendChild(cc);el.appendChild(dl);box.appendChild(el);
+  });
+  return box;
+}
 function resultsPage(){
   var box=document.createDocumentFragment();
   box.appendChild(h('h2',{class:'ptitle',text:'Results'}));
@@ -666,8 +748,8 @@ function people(){
 }
 function render(){
   var a=document.getElementById('app');a.textContent='';
-  a.appendChild(tab==='home'?homePage():tab==='quiet'?quiet():tab==='gospel'?gospel():tab==='nt'?ntplan():tab==='ot'?otplan():tab==='qt'?qtPage():tab==='plans'?plansPage():tab==='results'?resultsPage():tab==='music'?musicPage():tab==='psalms'?psalmsPage():tab==='chron'?chronPage():tab==='free'?freePage():tab==='export'?exportPage():prayer());
-  var hl=(tab==='plans'||tab==='qt'||tab==='results'||tab==='export'||tab==='music'||tab==='free'||tab==='psalms'||tab==='chron')?'more':tab;
+  a.appendChild(tab==='home'?homePage():tab==='quiet'?quiet():tab==='gospel'?gospel():tab==='nt'?ntplan():tab==='ot'?otplan():tab==='qt'?qtPage():tab==='plans'?plansPage():tab==='results'?resultsPage():tab==='music'?musicPage():tab==='psalms'?psalmsPage():tab==='chron'?chronPage():tab==='free'?freePage():tab==='postcard'?postcardPage():tab==='export'?exportPage():prayer());
+  var hl=(tab==='plans'||tab==='qt'||tab==='results'||tab==='export'||tab==='music'||tab==='free'||tab==='postcard'||tab==='psalms'||tab==='chron')?'more':tab;
   Array.prototype.forEach.call(document.querySelectorAll('#tabs button'),function(b){
     if(b.dataset.t===hl)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');
     b.textContent=TABS[b.dataset.t];
