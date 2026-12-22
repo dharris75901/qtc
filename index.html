@@ -177,6 +177,7 @@ function journalSections(){
   cdays.forEach(function(d){var t=txt('ch-'+d.n);if(t)citems.push({head:'Day '+d.n+': '+d.label,text:t,d:cd('chron',d.n),lab:'Day '+d.n+': '+d.label})});
   secs.push({id:'chron',title:LABELS.chron,items:citems});
   var pnames={},pdays={};
+  (data.past||[]).forEach(function(p){pnames[p.id]=p.name});
   (data.people||[]).forEach(function(p){pnames[p.id]=p.name});
   Object.keys(N).forEach(function(k){if(k.indexOf('pj-')===0&&txt(k))pdays[k.slice(3)]=1});
   Object.keys(data.prayed||{}).forEach(function(k){if(dre.test(k)&&(data.prayed[k]||[]).some(function(id){return pnames[id]}))pdays[k]=1});
@@ -803,6 +804,7 @@ function prayer(){
   box.appendChild(people());
   return box;
 }
+var editPid=null;
 function people(){
   var box=document.createDocumentFragment();
   box.appendChild(h('h2',{text:'Add people',style:'margin-top:28px'}));
@@ -832,8 +834,20 @@ function people(){
     c.addEventListener('toggle',function(){openB['day'+i]=c.open});
     l.forEach(function(p){
       var x=h('button',{class:'x','aria-label':'Remove '+p.name+' from '+d,text:'\u00d7'});
-      x.onclick=function(){p.days=p.days.filter(function(v){return v!==i});if(!p.days.length)data.people=data.people.filter(function(q){return q!==p});save();render()};
-      c.appendChild(h('div',{class:'row'},[h('span',{style:'flex:1',text:p.name}),x]));
+      x.onclick=function(){p.days=p.days.filter(function(v){return v!==i});if(!p.days.length){data.past=(data.past||[]).filter(function(q){return q.id!==p.id}).concat([{id:p.id,name:p.name}]);data.people=data.people.filter(function(q){return q!==p})}save();render()};
+      if(editPid===p.id){
+        var ni=h('input',{type:'text','aria-label':'New name for '+p.name,autocomplete:'off',style:'flex:1;min-width:0'});ni.value=p.name;
+        var sv=h('button',{class:'btn2',type:'button',text:'Save',style:'margin:0 6px 0 8px'}),cn=h('button',{class:'btn2',type:'button',text:'Cancel',style:'margin:0'});
+        function keep(){var y=window.scrollY;render();window.scrollTo(0,y)}
+        function doSave(){var n=ni.value.trim();if(!n)return;p.name=n;editPid=null;save();keep()}
+        sv.onclick=doSave;cn.onclick=function(){editPid=null;keep()};
+        ni.onkeydown=function(e){if(e.key==='Enter')doSave();if(e.key==='Escape'){editPid=null;keep()}};
+        c.appendChild(h('div',{class:'row'},[ni,sv,cn]));
+      }else{
+        var ed=h('button',{class:'x','aria-label':'Rename '+p.name,text:'\u270e'});
+        ed.onclick=function(){editPid=p.id;var y=window.scrollY;render();window.scrollTo(0,y)};
+        c.appendChild(h('div',{class:'row'},[h('span',{style:'flex:1',text:p.name}),ed,x]));
+      }
     });
     box.appendChild(c);
   });
