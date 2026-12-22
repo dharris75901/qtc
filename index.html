@@ -163,16 +163,18 @@ function journalSections(){
   var N=data.notes||{},secs=[],dre=/^\d{4}-\d{1,2}-\d{1,2}$/;
   function txt(k){return (N[k]||'').trim()}
   function dateOf(str){var p=str.split('-').map(Number);return new Date(p[0],p[1]-1,p[2])}
-  var pro=Object.keys(N).filter(function(k){return dre.test(k)&&txt(k)}).map(function(k){return {d:dateOf(k),k:k}}).sort(function(a,b){return a.d-b.d}).map(function(o){return {head:dFmt(o.d)+' — Proverbs '+o.d.getDate(),text:txt(o.k)}});
+  var TM={gospel:'g',nt:'n',ot:'odone',psalms:'pdone',chron:'cdone'};
+  function cd(id,n){var e=(data.clog||[]).filter(function(e){return e.t===TM[id]&&e.n===n})[0];return e?dateOf(e.d):null}
+  var pro=Object.keys(N).filter(function(k){return dre.test(k)&&txt(k)}).map(function(k){return {d:dateOf(k),k:k}}).sort(function(a,b){return a.d-b.d}).map(function(o){return {head:dFmt(o.d)+' — Proverbs '+o.d.getDate(),text:txt(o.k),d:o.d,lab:'Proverbs '+o.d.getDate()}});
   secs.push({id:'quiet',title:LABELS.quiet,items:pro});
   [['gospel',LABELS.gospel,GOS.map(function(g){return [g[0],g[1],1]}),'gospel-'],['nt',LABELS.nt,NT,'nt-'],['ot',LABELS.ot,OT,'ot-'],['psalms',LABELS.psalms,[['Psalms',150,5]],'ps-']].forEach(function(x){
     var L=planLabels(x[2]),items=[];
-    for(var n=1;n<L.length;n++){var t=txt(x[3]+n);if(t)items.push({head:'Day '+n+': '+L[n],text:t})}
+    for(var n=1;n<L.length;n++){var t=txt(x[3]+n);if(t)items.push({head:'Day '+n+': '+L[n],text:t,d:cd(x[0],n),lab:'Day '+n+': '+L[n]})}
     secs.push({id:x[0],title:x[1],items:items});
   });
-  secs.push({id:'cards',title:'Postcards',items:(data.cards||[]).slice().sort(function(a,b){return a.ts-b.ts}).map(function(c){return {head:dFmt(new Date(c.ts))+' \u2014 To '+joinNames(c.to),text:c.text}})});
+  secs.push({id:'cards',title:'Postcards',items:(data.cards||[]).slice().sort(function(a,b){return a.ts-b.ts}).map(function(c){return {head:dFmt(new Date(c.ts))+' \u2014 To '+joinNames(c.to),text:c.text,d:new Date(c.ts),lab:'To '+joinNames(c.to)}})});
   var cdays=chronDays(),citems=[];
-  cdays.forEach(function(d){var t=txt('ch-'+d.n);if(t)citems.push({head:'Day '+d.n+': '+d.label,text:t})});
+  cdays.forEach(function(d){var t=txt('ch-'+d.n);if(t)citems.push({head:'Day '+d.n+': '+d.label,text:t,d:cd('chron',d.n),lab:'Day '+d.n+': '+d.label})});
   secs.push({id:'chron',title:LABELS.chron,items:citems});
   var pnames={},pdays={};
   (data.people||[]).forEach(function(p){pnames[p.id]=p.name});
@@ -182,12 +184,12 @@ function journalSections(){
     var nm=((data.prayed||{})[o.k]||[]).map(function(id){return pnames[id]}).filter(Boolean),t=txt('pj-'+o.k),parts=[];
     if(nm.length)parts.push('Prayed for: '+nm.join(', '));
     if(t)parts.push(t);
-    return {head:dFmt(o.d),text:parts.join('\n\n')};
+    return {head:dFmt(o.d),text:parts.join('\n\n'),d:o.d,lab:''};
   });
   secs.push({id:'prayer',title:'Prayer Journal',items:pj});
-  var ff2=(data.free||[]).slice().sort(function(a,b){return a.ts-b.ts}).filter(function(e){return (e.text||'').trim()}).map(function(e){return {head:dFmt(new Date(e.ts))+' — '+e.ref+' ('+e.ver+')',text:e.text.trim()}});
+  var ff2=(data.free||[]).slice().sort(function(a,b){return a.ts-b.ts}).filter(function(e){return (e.text||'').trim()}).map(function(e){return {head:dFmt(new Date(e.ts))+' — '+e.ref+' ('+e.ver+')',text:e.text.trim(),d:new Date(e.ts),lab:e.ref+' ('+e.ver+')'}});
   secs.push({id:'free',title:'Free Form Journal',items:ff2});
-  var old=(data.qt||[]).slice().reverse().map(function(e){return {head:new Date(e.ts).toLocaleString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}),text:(e.text||'').trim()}}).filter(function(e){return e.text});
+  var old=(data.qt||[]).slice().reverse().map(function(e){return {head:new Date(e.ts).toLocaleString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}),text:(e.text||'').trim(),d:new Date(e.ts),lab:''}}).filter(function(e){return e.text});
   if(old.length)secs.push({id:'old',title:'Other Quiet Time entries',items:old});
   return secs.filter(function(x){return x.items.length});
 }
@@ -212,18 +214,96 @@ function copyText(ta,done){
   function fallback(){try{ta.focus();ta.select();var ok=document.execCommand('copy');ta.blur();done(ok)}catch(e){done(false)}}
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(ta.value).then(function(){done(true)},fallback);else fallback();
 }
+var JSPDF_URL='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+function loadJsPdf(cb){
+  if(window.jspdf&&window.jspdf.jsPDF)return cb(true);
+  var sc=document.createElement('script');sc.src=JSPDF_URL;sc.onload=function(){cb(!!(window.jspdf&&window.jspdf.jsPDF))};sc.onerror=function(){cb(false)};document.head.appendChild(sc);
+}
+function pdfClean(t){return String(t||'').replace(/[\u2010\u2011\u2012]/g,'-').replace(/\u00a0/g,' ').replace(/[^\n\t\x20-\x7E\xA1-\xFF\u2018\u2019\u201C\u201D\u2013\u2014\u2026\u2022]/g,'')}
+function bookDays(secs,sel){
+  var days={},undated=[];
+  secs.forEach(function(sec){
+    if(!sel[sec.id])return;
+    sec.items.forEach(function(it){
+      var e={sec:sec.title,lab:it.lab||'',head:it.head,text:it.text};
+      if(it.d&&!isNaN(it.d)){var k=it.d.getFullYear()*10000+(it.d.getMonth()+1)*100+it.d.getDate();(days[k]=days[k]||{k:k,d:new Date(it.d.getFullYear(),it.d.getMonth(),it.d.getDate()),items:[]}).items.push(e)}
+      else undated.push(e);
+    });
+  });
+  return {days:Object.keys(days).map(Number).sort(function(a,b){return a-b}).map(function(k){return days[k]}),undated:undated};
+}
+function makeBookPdf(secs,sel){
+  var J=window.jspdf.jsPDF,doc=new J({unit:'pt',format:'letter'}),W=612,H=792,M=72,CW=W-2*M,y=M;
+  var NAVY=[31,58,95],GOLD=[168,116,26],INK=[40,40,40],GREY=[130,130,130];
+  var B=bookDays(secs,sel),n=0;B.days.forEach(function(d){n+=d.items.length});n+=B.undated.length;
+  function col(c){doc.setTextColor(c[0],c[1],c[2])}
+  function rule(yy,c,w){doc.setDrawColor(c[0],c[1],c[2]);doc.setLineWidth(w||0.7);doc.line(M,yy,W-M,yy)}
+  function newPage(){doc.addPage();y=M}
+  function need(h){if(y+h>H-M)newPage()}
+  // cover
+  doc.setFillColor(NAVY[0],NAVY[1],NAVY[2]);doc.rect(0,0,W,H,'F');
+  doc.setDrawColor(GOLD[0],GOLD[1],GOLD[2]);doc.setLineWidth(1.5);doc.rect(36,36,W-72,H-72);doc.setLineWidth(0.5);doc.rect(44,44,W-88,H-88);
+  doc.setTextColor(255,255,255);doc.setFont('times','bold');doc.setFontSize(46);doc.text('Quiet Time',W/2,300,{align:'center'});
+  doc.setFont('times','italic');doc.setFontSize(22);doc.setTextColor(232,200,130);doc.text('A Journal of Prayer and Scripture',W/2,340,{align:'center'});
+  doc.setDrawColor(GOLD[0],GOLD[1],GOLD[2]);doc.setLineWidth(1);doc.line(W/2-60,365,W/2+60,365);
+  doc.setFont('times','normal');doc.setFontSize(13);doc.setTextColor(235,235,235);
+  if(B.days.length){var f=B.days[0].d,l=B.days[B.days.length-1].d,o={month:'long',day:'numeric',year:'numeric'};doc.text(pdfClean(f.toLocaleDateString(undefined,o)+(B.days.length>1?'  \u2013  '+l.toLocaleDateString(undefined,o):'')),W/2,395,{align:'center'})}
+  doc.setFontSize(11);doc.text(n+(n===1?' entry':' entries')+(B.days.length?' across '+B.days.length+(B.days.length===1?' day':' days'):''),W/2,418,{align:'center'});
+  doc.setFontSize(9);doc.setTextColor(200,200,200);doc.text('qtchallenge.com',W/2,H-70,{align:'center'});
+  // body
+  var curMonth=null,first=true;
+  function entry(e,showHead){
+    var lab=pdfClean((e.sec+(e.lab?'  \u00b7  '+e.lab:'')).toUpperCase());
+    doc.setFont('times','bold');doc.setFontSize(8.5);
+    var ll=doc.splitTextToSize(lab,CW);
+    doc.setFont('times','normal');doc.setFontSize(11.5);
+    var paras=pdfClean(e.text).split('\n'),lines=[];
+    paras.forEach(function(p){if(!p.trim())lines.push('');else doc.splitTextToSize(p,CW).forEach(function(x){lines.push(x)})});
+    need(ll.length*11+8+Math.min(lines.length,3)*16);
+    col(GOLD);doc.setFont('times','bold');doc.setFontSize(8.5);ll.forEach(function(x){doc.text(x,M,y);y+=11});y+=4;
+    col(INK);doc.setFont('times','normal');doc.setFontSize(11.5);
+    lines.forEach(function(x){need(16);if(x)doc.text(x,M,y);y+=x?16:8});
+    y+=12;
+  }
+  function chapterTitle(t,sub){
+    newPage();col(NAVY);doc.setFont('times','bold');doc.setFontSize(30);doc.text(pdfClean(t),M,y+28);
+    if(sub){doc.setFont('times','italic');doc.setFontSize(12);col(GREY);doc.text(pdfClean(sub),M,y+48)}
+    rule(y+(sub?60:42),GOLD,1.2);y+=sub?86:68;
+  }
+  B.days.forEach(function(d){
+    var mk=d.d.getFullYear()+'-'+d.d.getMonth();
+    if(mk!==curMonth){curMonth=mk;chapterTitle(d.d.toLocaleDateString(undefined,{month:'long',year:'numeric'}))}
+    else need(125);
+    col(NAVY);doc.setFont('times','bold');doc.setFontSize(14);doc.text(pdfClean(d.d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'})),M,y+12);
+    rule(y+20,GREY,0.5);y+=38;
+    d.items.forEach(function(e){entry(e)});
+    y+=6;
+  });
+  if(B.undated.length){
+    chapterTitle('More Entries','Entries from days that were not checked off with a date.');
+    B.undated.forEach(function(e){entry(e)});
+  }
+  // page numbers
+  var pages=doc.getNumberOfPages();
+  for(var i=2;i<=pages;i++){doc.setPage(i);doc.setFont('times','italic');doc.setFontSize(9);doc.setTextColor(GREY[0],GREY[1],GREY[2]);doc.text('Quiet Time Journal',M,H-40);doc.text(String(i-1),W-M,H-40,{align:'right'})}
+  return doc;
+}
+function dlBlob(blob,name){
+  try{var url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(function(){URL.revokeObjectURL(url)},4000);return true}catch(e){return false}
+}
 function exportPage(){
   var box=document.createDocumentFragment(),secs=journalSections();
   box.appendChild(h('h2',{class:'ptitle',text:'Export'}));
   if(!secs.length){box.appendChild(h('p',{class:'empty',text:'No journal entries yet. Entries you write on the challenge pages, the Prayer page, and Free Form will show up here.'}));return box}
-  box.appendChild(h('p',{class:'sub',text:'Save your journal entries as a text file, or copy them to paste into an email or document.'}));
+  box.appendChild(h('p',{class:'sub',text:'Save your journal entries as a text file or a PDF book, or copy them to paste into an email or document.'}));
   var card=h('div',{class:'card',style:'margin-top:14px'},[h('h2',{text:'Choose journals'})]);
   var ta=h('textarea',{'aria-label':'Export preview',readonly:'readonly',style:'min-height:240px'});
   var status=h('p',{class:'saved'});
   var dlb=h('button',{class:'btn',type:'button',text:'Download as text file'});
   var cpb=h('button',{class:'btn',type:'button',text:'Copy to clipboard',style:'margin-top:10px'});
+  var pdb=h('button',{class:'btn',type:'button',text:'Make a PDF book (by day)',style:'margin-top:10px'});
   function sel(){var o={};secs.forEach(function(x){o[x.id]=expSel[x.id]!==false});return o}
-  function refresh(){var c=sel(),none=!secs.some(function(x){return c[x.id]});ta.value=none?'':buildExport(secs,c);dlb.disabled=none;cpb.disabled=none;status.textContent=''}
+  function refresh(){var c=sel(),none=!secs.some(function(x){return c[x.id]});ta.value=none?'':buildExport(secs,c);dlb.disabled=none;cpb.disabled=none;pdb.disabled=none;status.textContent=''}
   secs.forEach(function(x){
     var id='ex-'+x.id,cb=h('input',{type:'checkbox',id:id});cb.checked=expSel[x.id]!==false;
     cb.onchange=function(){expSel[x.id]=cb.checked;refresh()};
@@ -232,7 +312,20 @@ function exportPage(){
   box.appendChild(card);
   dlb.onclick=function(){status.textContent=dlText(ta.value)?'Download started.':'Download isn’t available here. Use Copy instead.'};
   cpb.onclick=function(){copyText(ta,function(ok){status.textContent=ok?'Copied.':'Couldn’t copy. Select the text below and copy it.'})};
-  box.appendChild(dlb);box.appendChild(cpb);box.appendChild(status);
+  pdb.onclick=function(){
+    status.textContent='Making your book...';pdb.disabled=true;
+    loadJsPdf(function(ok){
+      if(!ok){status.textContent='Couldn’t load the PDF maker. Check your internet connection and try again.';pdb.disabled=false;return}
+      setTimeout(function(){
+        try{
+          var d=new Date(),doc=makeBookPdf(secs,sel()),nm='quiet-time-journal-'+d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)+'.pdf';
+          status.textContent=dlBlob(doc.output('blob'),nm)?'Your book is ready. If nothing downloaded, open the app in your browser or from your home screen and try again.':'Download isn’t available here.';
+        }catch(e){status.textContent='Couldn’t make the book. Please try again.'}
+        pdb.disabled=false;
+      },30);
+    });
+  };
+  box.appendChild(dlb);box.appendChild(cpb);box.appendChild(pdb);box.appendChild(status);
   box.appendChild(h('p',{class:'sub',text:'If the download doesn’t start, use Copy or select the text below.'}));
   box.appendChild(h('div',{class:'card',style:'margin-top:14px'},[h('h2',{text:'Preview'}),ta]));
   refresh();
